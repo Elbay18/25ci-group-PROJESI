@@ -10,6 +10,6 @@
     make clean
 
 ## Grup Üyeleri
-- Ad Soyad - Öğrenci No
-- Ad Soyad - Öğrenci No
-- Ad Soyad - Öğrenci No
+- Ad Soyad - Öğrenci No Elbay Mammadov - B241210565
+- Ad Soyad - Öğrenci No Kanan Mammadov - B231210569
+- Ad Soyad - Öğrenci No Farhad Ramazanov - B231210568 
