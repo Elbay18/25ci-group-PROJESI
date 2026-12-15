@@ -11,6 +11,7 @@
 #define MAX_RUNTIME_SEC    3600
 #define MAX_PERIOD_MS      60000
 #define DEFAULT_PERIOD_MS  10      /* süresi verilmeyen iş parçacığı için */
+#define NESTED_HOLD_MS     5       /* iç içe kilitte ilk kilit tutulurken geçen süre */
 
 typedef enum { THREAD_PRODUCER, THREAD_CONSUMER } ThreadType;
 
@@ -25,6 +26,7 @@ typedef struct {
 typedef struct {
     int buffer_size[BUFFER_COUNT];  /* 0 ise tampon tanımlı değil */
     int runtime_sec;
+    int nested_locks;               /* 1: zincirleme tüketici iki tamponu iç içe kilitler */
     ThreadConfig threads[MAX_THREADS];
     int thread_count;
 } Config;

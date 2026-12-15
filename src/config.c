@@ -86,6 +86,14 @@ static const char *parse_time(char *s, Config *cfg)
     if (sscanf(colon + 1, "%d%n", &value, &end) != 1 || colon[1 + end] != '\0')
         return "süre tam sayı olmalı";
 
+    /* deadlock:1 -> kilitlenmeyi yapay olarak oluşturan iç içe kilit modu */
+    if (strcmp(s, "deadlock") == 0) {
+        if (value < 0 || value > 1)
+            return "deadlock değeri 0 veya 1 olmalı";
+        cfg->nested_locks = value;
+        return NULL;
+    }
+
     if (strcmp(s, "t") == 0) {
         if (value < 1 || value > MAX_RUNTIME_SEC)
             return "geçersiz çalışma süresi";
@@ -266,8 +274,8 @@ void config_print(const Config *cfg)
 {
     printf("Tamponlar: A=%d B=%d (0: kullanılmıyor)\n",
            cfg->buffer_size[0], cfg->buffer_size[1]);
-    printf("Süre: %d sn, iş parçacığı sayısı: %d\n",
-           cfg->runtime_sec, cfg->thread_count);
+    printf("Süre: %d sn, iş parçacığı sayısı: %d, iç içe kilit: %s\n",
+           cfg->runtime_sec, cfg->thread_count, cfg->nested_locks ? "açık" : "kapalı");
     for (int i = 0; i < cfg->thread_count; i++) {
         const ThreadConfig *t = &cfg->threads[i];
         printf("  %-4s %s  giriş=%s  çıkış=%s  süre=%d ms\n", t->id,

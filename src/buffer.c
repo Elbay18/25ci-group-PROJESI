@@ -1,8 +1,16 @@
 /* buffer.c - Paylaşılan sınırlı tampon ve senkronizasyon */
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include "buffer.h"
+#include "config.h"
+#include "deadlock.h"
 #include "logger.h"
+#include "util.h"
+
+#define LOCK_SLICE_MS 10   /* timedlock dilimi: her dilimde kurban/kapanma kontrol edilir */
+
+enum { LOCK_OK = 0, LOCK_CLOSED = -1, LOCK_VICTIM = 1 };
 
 int buffer_init(Buffer *b, char name, int capacity)
 {
@@ -44,21 +52,79 @@ void buffer_destroy(Buffer *b)
     b->items = NULL;
 }
 
+/* Tampon kilidini alır. Önce hızlı deneme yapar; kilit doluysa kilitlenme
+ * tespitine bildirip pthread_mutex_timedlock ile dilimler halinde bekler.
+ * Beklerken kurban seçilirse LOCK_VICTIM, tampon kapanırsa LOCK_CLOSED döner. */
+static int lock_buffer(Buffer *b, const char *who)
+{
+    int idx = b->name - 'A';
+    int rc = pthread_mutex_trylock(&b->lock);
+
+    if (rc == EBUSY) {
+        log_event(LOG_LOCK, "%s %c kilidi için bekliyor", who, b->name);
+        dl_note_wait(who, idx);
+        for (;;) {
+            struct timespec ts;
+
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_nsec += LOCK_SLICE_MS * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000L;
+            }
+            rc = pthread_mutex_timedlock(&b->lock, &ts);
+            if (rc != ETIMEDOUT)
+                break;
+            if (dl_is_victim(who)) {
+                dl_cancel_wait(who);
+                return LOCK_VICTIM;
+            }
+            if (b->closed) {
+                dl_cancel_wait(who);
+                return LOCK_CLOSED;
+            }
+        }
+    }
+    if (rc != 0) {                         /* beklenmeyen hata */
+        dl_cancel_wait(who);
+        return LOCK_CLOSED;
+    }
+
+    dl_note_acquire(who, idx);
+    log_event(LOG_LOCK, "%s %c kilidini aldı", who, b->name);
+    return LOCK_OK;
+}
+
+static void unlock_buffer(Buffer *b, const char *who)
+{
+    log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
+    dl_note_release(who, b->name - 'A');
+    pthread_mutex_unlock(&b->lock);
+}
+
+/* Koşul değişkeninde bekler. Beklerken kilit serbest kalır; tespit
+ * modülüne de bildirilir ki sahte kilit sahipliği görünmesin. */
+static void wait_cond(Buffer *b, pthread_cond_t *cond, const char *who)
+{
+    dl_note_release(who, b->name - 'A');
+    pthread_cond_wait(cond, &b->lock);
+    dl_note_acquire(who, b->name - 'A');
+}
+
 int buffer_put(Buffer *b, int value, const char *who)
 {
-    pthread_mutex_lock(&b->lock);          /* kritik bölge başlangıcı */
-    log_event(LOG_LOCK, "%s %c kilidini aldı", who, b->name);
+    if (lock_buffer(b, who) != LOCK_OK)    /* kritik bölge başlangıcı */
+        return -1;
 
     if (b->count == b->capacity && !b->closed)
         log_event(LOG_WAIT, "%s bekliyor: %c dolu", who, b->name);
 
     /* "if" değil "while": uyanınca koşul tekrar kontrol edilmeli */
     while (b->count == b->capacity && !b->closed)
-        pthread_cond_wait(&b->not_full, &b->lock);
+        wait_cond(b, &b->not_full, who);
 
     if (b->closed) {
-        log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
-        pthread_mutex_unlock(&b->lock);
+        unlock_buffer(b, who);
         return -1;
     }
 
@@ -68,26 +134,24 @@ int buffer_put(Buffer *b, int value, const char *who)
     b->count++;
 
     pthread_cond_signal(&b->not_empty);    /* bir tüketiciyi uyandır */
-    log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
-    pthread_mutex_unlock(&b->lock);        /* kritik bölge sonu */
+    unlock_buffer(b, who);                 /* kritik bölge sonu */
     return 0;
 }
 
 int buffer_get(Buffer *b, Item *item, const char *who)
 {
-    pthread_mutex_lock(&b->lock);
-    log_event(LOG_LOCK, "%s %c kilidini aldı", who, b->name);
+    if (lock_buffer(b, who) != LOCK_OK)
+        return -1;
 
     if (b->count == 0 && !b->closed)
         log_event(LOG_WAIT, "%s bekliyor: %c boş", who, b->name);
 
     while (b->count == 0 && !b->closed)
-        pthread_cond_wait(&b->not_empty, &b->lock);
+        wait_cond(b, &b->not_empty, who);
 
     /* Süre dolunca tamponda eleman kalsa bile tüketim durur */
     if (b->closed) {
-        log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
-        pthread_mutex_unlock(&b->lock);
+        unlock_buffer(b, who);
         return -1;
     }
 
@@ -96,15 +160,68 @@ int buffer_get(Buffer *b, Item *item, const char *who)
     b->count--;
 
     pthread_cond_signal(&b->not_full);     /* bir üreticiyi uyandır */
-    log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
-    pthread_mutex_unlock(&b->lock);
+    unlock_buffer(b, who);
     return 0;
+}
+
+int buffer_transfer(Buffer *in, Buffer *out, const char *who, int hold_ms, int *value)
+{
+    int rc = lock_buffer(in, who);                 /* 1. kilit */
+
+    if (rc != LOCK_OK)
+        return rc == LOCK_VICTIM ? TR_ABORTED : TR_CLOSED;
+
+    if (in->count == 0 && !in->closed)
+        log_event(LOG_WAIT, "%s bekliyor: %c boş", who, in->name);
+    while (in->count == 0 && !in->closed)
+        wait_cond(in, &in->not_empty, who);
+
+    if (in->closed) {
+        unlock_buffer(in, who);
+        return TR_CLOSED;
+    }
+
+    /* 1. kilit tutulurken geçen süre: kilitlenme penceresi */
+    sleep_ms(hold_ms);
+
+    rc = lock_buffer(out, who);                    /* 2. kilit (1. kilit hâlâ elde) */
+    if (rc != LOCK_OK) {
+        unlock_buffer(in, who);                    /* kurban: elemanı taşımadan çekil */
+        return rc == LOCK_VICTIM ? TR_ABORTED : TR_CLOSED;
+    }
+
+    if (out->closed || out->count == out->capacity) {
+        int result = out->closed ? TR_CLOSED : TR_FULL;
+
+        unlock_buffer(out, who);                   /* ters sırada bırakma da güvenli */
+        unlock_buffer(in, who);
+        return result;
+    }
+
+    /* Elemanı in'den çıkar, out'a ekle */
+    Item item = in->items[in->head];
+    in->head = (in->head + 1) % in->capacity;
+    in->count--;
+    pthread_cond_signal(&in->not_full);
+
+    out->items[out->tail].value = item.value;
+    clock_gettime(CLOCK_MONOTONIC, &out->items[out->tail].put_time);
+    out->tail = (out->tail + 1) % out->capacity;
+    out->count++;
+    pthread_cond_signal(&out->not_empty);
+
+    *value = item.value;
+    unlock_buffer(out, who);
+    unlock_buffer(in, who);
+    return TR_OK;
 }
 
 void buffer_close(Buffer *b)
 {
-    pthread_mutex_lock(&b->lock);
+    /* Önce kilitsiz bayrak: kilit bekleyenler (timedlock) bunu görüp çekilir */
     b->closed = 1;
+
+    pthread_mutex_lock(&b->lock);
     pthread_cond_broadcast(&b->not_full);  /* herkes uyanıp çıksın */
     pthread_cond_broadcast(&b->not_empty);
     pthread_mutex_unlock(&b->lock);

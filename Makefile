@@ -4,6 +4,7 @@ LDFLAGS = -pthread
 
 SRC = $(wildcard src/*.c)
 OBJ = $(SRC:src/%.c=build/%.o)
+LIB = $(filter-out build/main.o,$(OBJ))
 BIN = simulator
 
 .PHONY: all clean test
@@ -16,9 +17,13 @@ $(BIN): $(OBJ)
 build/%.o: src/%.c | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: | build
-	$(CC) $(CFLAGS) -MF build/test_buffer.d tests/test_buffer.c src/buffer.c src/logger.c -o build/test_buffer $(LDFLAGS)
+# Testler: src altındaki main dışındaki tüm nesnelerle bağlanır
+build/test_%: tests/test_%.c $(LIB) | build
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(LIB) -o $@ $(LDFLAGS)
+
+test: build/test_buffer build/test_deadlock
 	./build/test_buffer
+	./build/test_deadlock
 
 build:
 	mkdir -p build

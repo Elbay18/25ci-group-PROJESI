@@ -5,6 +5,7 @@
 #include "buffer.h"
 #include "config.h"
 #include "consumer.h"
+#include "deadlock.h"
 #include "logger.h"
 #include "producer.h"
 #include "sim.h"
@@ -15,7 +16,8 @@ int main(int argc, char *argv[])
     Config cfg;
     Buffer buffers[BUFFER_COUNT];
     ThreadArgs args[MAX_THREADS];
-    pthread_t tid[MAX_THREADS];
+    pthread_t tid[MAX_THREADS], monitor;
+    int monitor_started = 0;
     atomic_int stop = 0;
     int started = 0;
 
@@ -53,13 +55,17 @@ int main(int argc, char *argv[])
         void *(*fn)(void *) = cfg.threads[i].type == THREAD_PRODUCER
                               ? producer_main : consumer_main;
 
-        args[i] = (ThreadArgs){ &cfg.threads[i], buffers, &stop, 0 };
+        args[i] = (ThreadArgs){ &cfg.threads[i], buffers, &stop, 0, cfg.nested_locks };
         if (pthread_create(&tid[i], NULL, fn, &args[i]) != 0) {
             fprintf(stderr, "%s oluşturulamadı\n", cfg.threads[i].id);
             break;                       /* başlayanlar normal kapatılır */
         }
         started++;
     }
+
+    /* Kilitlenme izleme iş parçacığı */
+    if (pthread_create(&monitor, NULL, deadlock_monitor_main, &stop) == 0)
+        monitor_started = 1;
 
     sleep_ms(cfg.runtime_sec * 1000);    /* çalışma süresi */
 
@@ -70,6 +76,8 @@ int main(int argc, char *argv[])
             buffer_close(&buffers[i]);
     for (int i = 0; i < started; i++)
         pthread_join(tid[i], NULL);
+    if (monitor_started)
+        pthread_join(monitor, NULL);
     log_event(LOG_SYS, "Simülasyon bitti");
 
     long produced = 0, consumed = 0;
@@ -81,6 +89,7 @@ int main(int argc, char *argv[])
             consumed += args[i].count;
     }
     printf("Toplam üretilen: %ld, tüketilen: %ld\n", produced, consumed);
+    printf("Tespit edilen kilitlenme sayısı: %ld\n", dl_count());
 
     for (int i = 0; i < BUFFER_COUNT; i++)
         if (cfg.buffer_size[i] > 0)
