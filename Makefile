@@ -17,7 +17,7 @@ build/%.o: src/%.c | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 test: | build
-	$(CC) $(CFLAGS) -MF build/test_buffer.d tests/test_buffer.c src/buffer.c -o build/test_buffer $(LDFLAGS)
+	$(CC) $(CFLAGS) -MF build/test_buffer.d tests/test_buffer.c src/buffer.c src/logger.c -o build/test_buffer $(LDFLAGS)
 	./build/test_buffer
 
 build:

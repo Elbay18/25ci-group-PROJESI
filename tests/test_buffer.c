@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include "../src/buffer.h"
+#include "../src/logger.h"
 
 #define THREADS 4
 #define PER_THREAD 10000
@@ -17,7 +18,7 @@ static void *produce(void *arg)
 {
     (void)arg;
     for (int i = 1; i <= PER_THREAD; i++)
-        buffer_put(&buf, i);
+        buffer_put(&buf, i, "T");
     return NULL;
 }
 
@@ -27,7 +28,7 @@ static void *consume(void *arg)
     Item item;
 
     for (int i = 0; i < PER_THREAD; i++)
-        if (buffer_get(&buf, &item) == 0)
+        if (buffer_get(&buf, &item, "T") == 0)
             *sum += item.value;
     return NULL;
 }
@@ -36,7 +37,7 @@ static void *consume(void *arg)
 static void *wait_on_empty(void *arg)
 {
     Item item;
-    *(int *)arg = buffer_get(&buf, &item);
+    *(int *)arg = buffer_get(&buf, &item, "T");
     return NULL;
 }
 
@@ -47,14 +48,15 @@ int main(void)
     Item item;
     int result = 0;
 
+    log_init("/dev/null", 0);
     alarm(20);   /* test takılırsa program sonlandırılır */
 
     /* 1: FIFO sırası */
     CHECK(buffer_init(&buf, 'A', 3) == 0, "tampon oluşturuldu");
     for (int i = 1; i <= 3; i++)
-        buffer_put(&buf, i);
+        buffer_put(&buf, i, "T");
     for (int i = 1; i <= 3; i++)
-        if (buffer_get(&buf, &item) != 0 || item.value != i)
+        if (buffer_get(&buf, &item, "T") != 0 || item.value != i)
             CHECK(0, "FIFO sırası");
     CHECK(buf.count == 0, "FIFO sırası");
 
@@ -79,7 +81,7 @@ int main(void)
     buffer_close(&buf);
     pthread_join(c[0], NULL);
     CHECK(result == -1, "kapatma bekleyen tüketiciyi uyandırdı");
-    CHECK(buffer_put(&buf, 1) == -1, "kapalı tampona ekleme yapılamadı");
+    CHECK(buffer_put(&buf, 1, "T") == -1, "kapalı tampona ekleme yapılamadı");
 
     buffer_destroy(&buf);
     return EXIT_SUCCESS;

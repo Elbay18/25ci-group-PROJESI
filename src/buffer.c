@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "buffer.h"
+#include "logger.h"
 
 int buffer_init(Buffer *b, char name, int capacity)
 {
@@ -43,15 +44,20 @@ void buffer_destroy(Buffer *b)
     b->items = NULL;
 }
 
-int buffer_put(Buffer *b, int value)
+int buffer_put(Buffer *b, int value, const char *who)
 {
     pthread_mutex_lock(&b->lock);          /* kritik bölge başlangıcı */
+    log_event(LOG_LOCK, "%s %c kilidini aldı", who, b->name);
+
+    if (b->count == b->capacity && !b->closed)
+        log_event(LOG_WAIT, "%s bekliyor: %c dolu", who, b->name);
 
     /* "if" değil "while": uyanınca koşul tekrar kontrol edilmeli */
     while (b->count == b->capacity && !b->closed)
         pthread_cond_wait(&b->not_full, &b->lock);
 
     if (b->closed) {
+        log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
         pthread_mutex_unlock(&b->lock);
         return -1;
     }
@@ -62,19 +68,25 @@ int buffer_put(Buffer *b, int value)
     b->count++;
 
     pthread_cond_signal(&b->not_empty);    /* bir tüketiciyi uyandır */
+    log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
     pthread_mutex_unlock(&b->lock);        /* kritik bölge sonu */
     return 0;
 }
 
-int buffer_get(Buffer *b, Item *item)
+int buffer_get(Buffer *b, Item *item, const char *who)
 {
     pthread_mutex_lock(&b->lock);
+    log_event(LOG_LOCK, "%s %c kilidini aldı", who, b->name);
+
+    if (b->count == 0 && !b->closed)
+        log_event(LOG_WAIT, "%s bekliyor: %c boş", who, b->name);
 
     while (b->count == 0 && !b->closed)
         pthread_cond_wait(&b->not_empty, &b->lock);
 
     /* Süre dolunca tamponda eleman kalsa bile tüketim durur */
     if (b->closed) {
+        log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
         pthread_mutex_unlock(&b->lock);
         return -1;
     }
@@ -84,6 +96,7 @@ int buffer_get(Buffer *b, Item *item)
     b->count--;
 
     pthread_cond_signal(&b->not_full);     /* bir üreticiyi uyandır */
+    log_event(LOG_LOCK, "%s %c kilidini bıraktı", who, b->name);
     pthread_mutex_unlock(&b->lock);
     return 0;
 }

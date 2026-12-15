@@ -29,11 +29,12 @@ int buffer_init(Buffer *b, char name, int capacity);
 /* Kaynakları bırakır. Tüm iş parçacıkları bittikten sonra çağrılmalı. */
 void buffer_destroy(Buffer *b);
 
-/* Eleman ekler; tampon doluysa bekler. Tampon kapandıysa -1 döndürür. */
-int buffer_put(Buffer *b, int value);
+/* who: işlemi yapan iş parçacığının kimliği (günlük için)
+ * Eleman ekler; tampon doluysa bekler. Tampon kapandıysa -1 döndürür. */
+int buffer_put(Buffer *b, int value, const char *who);
 
 /* Eleman alır; tampon boşsa bekler. Tampon kapandıysa -1 döndürür. */
-int buffer_get(Buffer *b, Item *item);
+int buffer_get(Buffer *b, Item *item, const char *who);
 
 /* Tamponu kapatır ve bekleyen tüm iş parçacıklarını uyandırır */
 void buffer_close(Buffer *b);

@@ -11,9 +11,9 @@ void *consumer_main(void *arg)
     Item item;
 
     while (!atomic_load(a->stop)) {
-        if (buffer_get(in, &item) != 0)       /* tampon kapandı */
+        if (buffer_get(in, &item, a->cfg->id) != 0)       /* tampon kapandı */
             break;
-        log_msg("%s tüketti: %d <- %c", a->cfg->id, item.value, in->name);
+        log_event(LOG_ITEM, "%s tüketti: %d <- %c", a->cfg->id, item.value, in->name);
 
         sleep_ms(a->cfg->period_ms);          /* hesaplamayı simüle et */
         a->count++;
@@ -22,9 +22,9 @@ void *consumer_main(void *arg)
         if (a->cfg->output != NO_BUFFER) {
             Buffer *out = &a->buffers[a->cfg->output];
 
-            if (buffer_put(out, item.value) != 0)
+            if (buffer_put(out, item.value, a->cfg->id) != 0)
                 break;
-            log_msg("%s üretti: %d -> %c", a->cfg->id, item.value, out->name);
+            log_event(LOG_ITEM, "%s üretti: %d -> %c", a->cfg->id, item.value, out->name);
         }
     }
     return NULL;

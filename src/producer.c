@@ -16,10 +16,10 @@ void *producer_main(void *arg)
             break;
 
         value++;
-        if (buffer_put(out, value) != 0)      /* tampon kapandı */
+        if (buffer_put(out, value, a->cfg->id) != 0)      /* tampon kapandı */
             break;
         a->count++;
-        log_msg("%s üretti: %d -> %c", a->cfg->id, value, out->name);
+        log_event(LOG_ITEM, "%s üretti: %d -> %c", a->cfg->id, value, out->name);
     }
     return NULL;
 }

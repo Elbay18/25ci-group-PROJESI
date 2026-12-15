@@ -1,6 +1,7 @@
 /* main.c - Programın giriş noktası */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "buffer.h"
 #include "config.h"
 #include "consumer.h"
@@ -18,9 +19,16 @@ int main(int argc, char *argv[])
     atomic_int stop = 0;
     int started = 0;
 
-    /* Yapılandırma dosyası komut satırından alınır */
+    int verbose = 0;
+
+    /* Kullanım: simulator [-v] <yapilandirma_dosyasi> */
+    if (argc == 3 && strcmp(argv[1], "-v") == 0) {
+        verbose = 1;
+        argv++;
+        argc--;
+    }
     if (argc != 2) {
-        fprintf(stderr, "Kullanım: %s <yapilandirma_dosyasi>\n", argv[0]);
+        fprintf(stderr, "Kullanım: %s [-v] <yapilandirma_dosyasi>\n", argv[0]);
         return EXIT_FAILURE;
     }
     if (config_load(argv[1], &cfg) != 0)
@@ -37,8 +45,9 @@ int main(int argc, char *argv[])
     }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
-    log_init();
-    log_msg("Simülasyon başladı (%d sn)", cfg.runtime_sec);
+    if (log_init("simulator.log", verbose) != 0)
+        return EXIT_FAILURE;
+    log_event(LOG_SYS, "Simülasyon başladı (%d sn)", cfg.runtime_sec);
 
     for (int i = 0; i < cfg.thread_count; i++) {
         void *(*fn)(void *) = cfg.threads[i].type == THREAD_PRODUCER
@@ -61,7 +70,7 @@ int main(int argc, char *argv[])
             buffer_close(&buffers[i]);
     for (int i = 0; i < started; i++)
         pthread_join(tid[i], NULL);
-    log_msg("Simülasyon bitti");
+    log_event(LOG_SYS, "Simülasyon bitti");
 
     long produced = 0, consumed = 0;
     for (int i = 0; i < started; i++) {
@@ -76,5 +85,6 @@ int main(int argc, char *argv[])
     for (int i = 0; i < BUFFER_COUNT; i++)
         if (cfg.buffer_size[i] > 0)
             buffer_destroy(&buffers[i]);
+    log_close();
     return EXIT_SUCCESS;
 }
