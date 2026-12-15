@@ -7,6 +7,7 @@
 #include "consumer.h"
 #include "deadlock.h"
 #include "logger.h"
+#include "metrics.h"
 #include "producer.h"
 #include "sim.h"
 #include "util.h"
@@ -22,15 +23,25 @@ int main(int argc, char *argv[])
     int started = 0;
 
     int verbose = 0;
+    const char *csv_path = NULL;
+    const char *prog = argv[0];
 
-    /* Kullanım: simulator [-v] <yapilandirma_dosyasi> */
-    if (argc == 3 && strcmp(argv[1], "-v") == 0) {
-        verbose = 1;
-        argv++;
-        argc--;
+    /* Kullanım: simulator [-v] [-o sonuc.csv] <yapilandirma_dosyasi> */
+    while (argc > 2) {
+        if (strcmp(argv[1], "-v") == 0) {
+            verbose = 1;
+            argv++;
+            argc--;
+        } else if (strcmp(argv[1], "-o") == 0 && argc > 3) {
+            csv_path = argv[2];
+            argv += 2;
+            argc -= 2;
+        } else {
+            break;
+        }
     }
     if (argc != 2) {
-        fprintf(stderr, "Kullanım: %s [-v] <yapilandirma_dosyasi>\n", argv[0]);
+        fprintf(stderr, "Kullanım: %s [-v] [-o sonuc.csv] <yapilandirma_dosyasi>\n", prog);
         return EXIT_FAILURE;
     }
     if (config_load(argv[1], &cfg) != 0)
@@ -49,6 +60,7 @@ int main(int argc, char *argv[])
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (log_init("simulator.log", verbose) != 0)
         return EXIT_FAILURE;
+    long long start_ns = metrics_now_ns();
     log_event(LOG_SYS, "Simülasyon başladı (%d sn)", cfg.runtime_sec);
 
     for (int i = 0; i < cfg.thread_count; i++) {
@@ -70,6 +82,7 @@ int main(int argc, char *argv[])
     sleep_ms(cfg.runtime_sec * 1000);    /* çalışma süresi */
 
     /* Durdurma: bayrak + tamponları kapat, bekleyenleri uyandır */
+    double elapsed = (metrics_now_ns() - start_ns) / 1e9;   /* ölçüm süresi */
     atomic_store(&stop, 1);
     for (int i = 0; i < BUFFER_COUNT; i++)
         if (cfg.buffer_size[i] > 0)
@@ -90,6 +103,16 @@ int main(int argc, char *argv[])
     }
     printf("Toplam üretilen: %ld, tüketilen: %ld\n", produced, consumed);
     printf("Tespit edilen kilitlenme sayısı: %ld\n", dl_count());
+
+    /* Deney adı: dosya adından klasör ve uzantı atılır */
+    const char *label = strrchr(argv[1], '/');
+    label = label ? label + 1 : argv[1];
+    char name[64];
+    snprintf(name, sizeof(name), "%s", label);
+    char *dot = strrchr(name, '.');
+    if (dot != NULL)
+        *dot = '\0';
+    metrics_report(name, elapsed, cfg.thread_count, produced, consumed, dl_count(), csv_path);
 
     for (int i = 0; i < BUFFER_COUNT; i++)
         if (cfg.buffer_size[i] > 0)

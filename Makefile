@@ -21,9 +21,10 @@ build/%.o: src/%.c | build
 build/test_%: tests/test_%.c $(LIB) | build
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(LIB) -o $@ $(LDFLAGS)
 
-test: build/test_buffer build/test_deadlock
+test: build/test_buffer build/test_deadlock build/test_metrics
 	./build/test_buffer
 	./build/test_deadlock
+	./build/test_metrics
 
 build:
 	mkdir -p build

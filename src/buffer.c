@@ -6,6 +6,7 @@
 #include "config.h"
 #include "deadlock.h"
 #include "logger.h"
+#include "metrics.h"
 #include "util.h"
 
 #define LOCK_SLICE_MS 10   /* timedlock dilimi: her dilimde kurban/kapanma kontrol edilir */
@@ -61,6 +62,8 @@ static int lock_buffer(Buffer *b, const char *who)
     int rc = pthread_mutex_trylock(&b->lock);
 
     if (rc == EBUSY) {
+        long long t0 = metrics_now_ns();   /* bloke olma süresi ölçümü */
+
         log_event(LOG_LOCK, "%s %c kilidi için bekliyor", who, b->name);
         dl_note_wait(who, idx);
         for (;;) {
@@ -77,13 +80,16 @@ static int lock_buffer(Buffer *b, const char *who)
                 break;
             if (dl_is_victim(who)) {
                 dl_cancel_wait(who);
+                metrics_block(who, METRIC_LOCK, metrics_now_ns() - t0);
                 return LOCK_VICTIM;
             }
             if (b->closed) {
                 dl_cancel_wait(who);
+                metrics_block(who, METRIC_LOCK, metrics_now_ns() - t0);
                 return LOCK_CLOSED;
             }
         }
+        metrics_block(who, METRIC_LOCK, metrics_now_ns() - t0);
     }
     if (rc != 0) {                         /* beklenmeyen hata */
         dl_cancel_wait(who);
@@ -106,9 +112,12 @@ static void unlock_buffer(Buffer *b, const char *who)
  * modülüne de bildirilir ki sahte kilit sahipliği görünmesin. */
 static void wait_cond(Buffer *b, pthread_cond_t *cond, const char *who)
 {
+    long long t0 = metrics_now_ns();
+
     dl_note_release(who, b->name - 'A');
     pthread_cond_wait(cond, &b->lock);
     dl_note_acquire(who, b->name - 'A');
+    metrics_block(who, METRIC_COND, metrics_now_ns() - t0);
 }
 
 int buffer_put(Buffer *b, int value, const char *who)
@@ -156,6 +165,7 @@ int buffer_get(Buffer *b, Item *item, const char *who)
     }
 
     *item = b->items[b->head];
+    metrics_residence(b->name - 'A', &item->put_time);   /* tamponda kalma süresi */
     b->head = (b->head + 1) % b->capacity;
     b->count--;
 
@@ -200,6 +210,7 @@ int buffer_transfer(Buffer *in, Buffer *out, const char *who, int hold_ms, int *
 
     /* Elemanı in'den çıkar, out'a ekle */
     Item item = in->items[in->head];
+    metrics_residence(in->name - 'A', &item.put_time);
     in->head = (in->head + 1) % in->capacity;
     in->count--;
     pthread_cond_signal(&in->not_full);
