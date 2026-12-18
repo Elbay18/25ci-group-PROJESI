@@ -1,0 +1,6 @@
+deney,sure_sn,uretilen,tuketilen,verim_eleman_sn,ort_bekleme_ms,ort_kilit_bloke_ms,ort_tampon_bloke_ms,kilitlenme,kilitlenme_dk,cpu_yuzde
+deney1,60.00,11333,11333,188.88,4.267,43.3,5.4,0,0.00,3.2
+deney2,60.01,56328,56325,938.65,8.422,322.7,3.7,0,0.00,16.9
+deney3,60.00,2629,2623,43.71,139.134,17048.7,19099.7,1689,1688.90,5.2
+deney4,60.00,4720,4720,78.66,0.101,18.5,39148.0,0,0.00,2.8
+deney5,60.00,1188,3564,59.40,0.096,3.4,46611.0,0,0.00,2.0
