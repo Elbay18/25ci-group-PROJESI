@@ -10,7 +10,7 @@
 #include "metrics.h"
 #include "producer.h"
 #include "sim.h"
-#include "util.h"
+#include "common/utils.h"
 
 int main(int argc, char *argv[])
 {

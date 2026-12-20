@@ -11,7 +11,7 @@
 #include "config.h"
 #include "deadlock.h"
 #include "logger.h"
-#include "util.h"
+#include "common/utils.h"
 
 typedef struct {
     char id[MAX_ID_LEN];

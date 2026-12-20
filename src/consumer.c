@@ -3,7 +3,7 @@
 #include "consumer.h"
 #include "logger.h"
 #include "sim.h"
-#include "util.h"
+#include "common/utils.h"
 
 /* İç içe kilit modu: giriş ve çıkış tamponlarını aynı anda kilitleyerek taşır.
  * A>Cx>B ile B>Cy>A tüketicileri kilitleri zıt sırada aldığı için kilitlenme olur. */

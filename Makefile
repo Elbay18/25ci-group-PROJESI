@@ -2,7 +2,7 @@ CC      = gcc
 CFLAGS  = -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -g -pthread -MMD -MP
 LDFLAGS = -pthread
 
-SRC = $(wildcard src/*.c)
+SRC = $(wildcard src/*.c src/common/*.c)
 OBJ = $(SRC:src/%.c=build/%.o)
 LIB = $(filter-out build/main.o,$(OBJ))
 BIN = simulator
@@ -15,6 +15,7 @@ $(BIN): $(OBJ)
 	$(CC) $(OBJ) -o $@ $(LDFLAGS)
 
 build/%.o: src/%.c | build
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Testler: src altındaki main dışındaki tüm nesnelerle bağlanır
@@ -31,5 +32,10 @@ build:
 
 clean:
 	rm -rf build $(BIN)
+
+
+.PHONY: experiments
+experiments: all
+	bash run_experiments.sh
 
 -include $(OBJ:.o=.d)

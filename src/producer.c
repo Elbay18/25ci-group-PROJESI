@@ -2,7 +2,7 @@
 #include "logger.h"
 #include "producer.h"
 #include "sim.h"
-#include "util.h"
+#include "common/utils.h"
 
 void *producer_main(void *arg)
 {
