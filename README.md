@@ -41,7 +41,12 @@ Linux veya WSL (Ubuntu), `gcc`, `make`. Windows'ta doğrudan çalışmaz (pthrea
     configs/  örnek ve deney yapılandırmaları (deney1..5)
     tests/    birim testleri ve hatalı yapılandırma örnekleri
     docs/     REPORT.pdf, results.csv, terminal_ciktisi.txt
+Kilitlenmeyi görmek için (Deney 3):
 
+./simulator configs/deney3.txt
+grep DEADLOCK simulator.log
+
+Çıktıda döngüsel bekleme, bloke iş parçacıkları, kaynak çekişmesi ve seçilen kurban görünür. Deney 3’te kilitlenmeyi yapay olarak oluşturan deadlock:1 seçeneği açıktır; diğer deneylerde kapalıdır.
 ## Tasarım özeti
 - **Tampon:** dairesel dizi, 1 mutex + 2 koşul değişkeni (`not_full`, `not_empty`).
 - **Kilitlenme tespiti:** ayrı izleme iş parçacığı bekleme grafiğini kurar, DFS ile döngü arar,
